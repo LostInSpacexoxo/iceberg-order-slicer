@@ -33,7 +33,7 @@ export function credentials() {
 }
 
 // Both ESM and CommonJS SDKs use Axios. Redirect after SDK serialization and signing.
-export async function loopback(handler) {
+export async function loopback(handler, unref = false) {
   const calls = [];
   const server = createServer(async (req, res) => {
     let raw = "";
@@ -53,10 +53,12 @@ export async function loopback(handler) {
     const result = handler(call);
     if (!result) res.statusCode = 404;
     res.setHeader("content-type", "application/json");
+    res.setHeader("connection", "close");
     res.end(JSON.stringify(result ?? {}));
   });
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
+  if (unref) server.unref();
   const base = "http://127.0.0.1:" + server.address().port;
   for (const client of [axios, createRequire(import.meta.url)("axios")]) {
     const send = client.getAdapter("http");
