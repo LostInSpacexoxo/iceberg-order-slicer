@@ -139,9 +139,14 @@ export async function run(input: Input | undefined, options: RunOptions = {}) {
           });
         if (ledger.stopped) break;
         if (ledger.openId) {
-          guardTime();
+          const wakeAt = Math.min(deadline, performance.now() + poll);
           try {
-            await delay(Math.min(poll, timeLeft()), undefined, { signal });
+            // setTimeout truncates fractional milliseconds and may wake early.
+            while (performance.now() < wakeAt) {
+              await delay(Math.ceil(wakeAt - performance.now()), undefined, {
+                signal,
+              });
+            }
           } catch (error) {
             guardSignal();
             throw error;
