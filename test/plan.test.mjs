@@ -74,3 +74,41 @@ test("reject unsafe plans and leave untradeable tails", () => {
     "0.1",
   );
 });
+test("a late slice cannot absorb variance beyond the configured band", () => {
+  for (let i = 0; i < 100; i++) {
+    const p = plan(
+      { ...input, qty: "10", variancePct: "20", seed: String(i), slices: 10 },
+      market,
+    );
+    assert.equal(p.scheduled, "10");
+    for (const child of p.children)
+      assert.ok(Number(child.qty) >= 0.8 && Number(child.qty) <= 1.2);
+  }
+});
+test("quote dust is reported without inflating the budget", () => {
+  const p = plan(
+    { ...input, qty: undefined, notional: "17", price: "3" },
+    market,
+  );
+  assert.equal(p.residual, "0.066666666666666666");
+  assert.equal(p.quoteResidual, "0.2");
+});
+test("perpetual significant figures and minimum order value", () => {
+  const perp = {
+    ...market,
+    tick: "0.001",
+    step: "0.001",
+    minimum: "0",
+    minNotional: "10",
+  };
+  const order = {
+    ...input,
+    exchange: "hyperliquid",
+    symbol: "BTC",
+    price: "12345.987",
+    qty: "0.01",
+  };
+  assert.equal(plan(order, perp).price, "12345");
+  assert.equal(plan({ ...order, side: "sell" }, perp).price, "12346");
+  assert.throws(() => plan({ ...order, qty: "0.001" }, perp), /minimum/);
+});

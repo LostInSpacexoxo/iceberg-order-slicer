@@ -6,7 +6,8 @@ Provide a Node 20+ ESM library and CLI to plan, simulate, execute, inspect and c
 
 ## Decisions
 
-- Use venue-native symbols, spot USD or stablecoin quotes and a USD proxy for quote caps. Use decimal arithmetic, conservative rounding and a fixed limit derived at planning time.
+- Use venue-native symbols, nine spot markets and Hyperliquid USD perpetuals. Treat USD, USDC and USDT equally for quote caps. Use decimal arithmetic, conservative rounding and a fixed limit derived at planning time.
+- Bound fixed-count jitter across the full schedule to the nominal band rounded outward to whole lots. Report exact leftover quote and truncate recurring base equivalents to at least 18 decimals.
 - Serialize child orders even when the open-order ceiling is higher. Persist the plan and write placement intent before sending an order. Fail closed on ambiguous placement or inconsistent state. Resume by reconciling known IDs and cumulative fills.
 - Keep simulations isolated from live journals. Use SDK defaults for attribution, environment-only credentials and explicit live opt-in.
 - Test against loopback with ephemeral keys. Provide a separately gated public-data check.

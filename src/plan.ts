@@ -156,9 +156,13 @@ export function plan(input: Input, market: Market) {
   const budget =
     notional !== undefined ? decimal(notional) : decimal(qty!).mul(px);
   check(budget.lte(limit), "Parent notional cap exceeded");
-  const parent = qty !== undefined ? decimal(qty) : budget.div(px);
+
   const multiplier = decimal(market.multiplier);
   const step = decimal(market.step).mul(multiplier);
+  const parent =
+    qty !== undefined
+      ? decimal(qty)
+      : budget.div(px).toDecimalPlaces(Math.max(18, step.dp()), D.ROUND_DOWN);
   const minLots = D.max(
     1,
     decimal(market.minimum, true).div(step).ceil(),
@@ -174,6 +178,10 @@ export function plan(input: Input, market: Market) {
     lots.gte(minLots.mul(left ?? 1)) && (!display || display.gte(minLots)),
     "Below venue minimum",
   );
+  const nominal = display ?? lots.div(left!);
+  const delta = nominal.mul(variance).div(100);
+  const low = D.max(minLots, nominal.minus(delta).floor());
+  const high = nominal.add(delta).ceil();
   const children: Child[] = [];
   const rng = random(seed);
   let scheduled = new D(0);
@@ -181,11 +189,13 @@ export function plan(input: Input, market: Market) {
     check(children.length < 10000, "Too many children");
     const base = display ?? lots.div(left!);
     const factor = variance.mul(new D(rng()).mul(2).minus(1)).div(100).add(1);
-    const available = lots.minus(minLots.mul((left ?? 1) - 1));
-    const size =
-      left === 1
-        ? lots
-        : D.min(available, D.max(minLots, base.mul(factor).floor()));
+    // Reserve enough lots for all remaining children to fit the same band.
+    const future = (left ?? 1) - 1;
+    const lower = display
+      ? D.min(low, lots)
+      : D.max(low, lots.minus(high.mul(future)));
+    const upper = D.min(high, lots.minus(low.mul(future)));
+    const size = base.mul(factor).floor().clamp(lower, upper);
     const amount = size.mul(step),
       cost = amount.mul(px);
     check(cost.lte(perChild), "Slice notional cap exceeded");
@@ -211,6 +221,7 @@ export function plan(input: Input, market: Market) {
     scheduled: scheduled.toFixed(),
     residual: parent.minus(scheduled).toFixed(),
     notional: total.toFixed(),
+    quoteResidual: budget.minus(total).toFixed(),
     fee: total.mul(fee).div(10000).toFixed(),
     slippageBps: px
       .minus(mid)
