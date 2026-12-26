@@ -18,6 +18,7 @@ export interface RunOptions {
   resume?: boolean;
   pollMs?: number;
   maxWaitMs?: number;
+  signal?: AbortSignal;
 }
 function account(input: Input) {
   const key =
@@ -26,6 +27,7 @@ function account(input: Input) {
       : input.exchange.toUpperCase() + "_API_KEY";
   return createHash("sha256")
     .update(process.env[key] ?? "")
+    .update(input.exchange === "htx" ? ":" + process.env.HTX_ACCOUNT_ID : "")
     .digest("hex");
 }
 function authenticated(ledger: Ledger) {
@@ -86,15 +88,20 @@ export async function run(input: Input | undefined, options: RunOptions = {}) {
     maxWait = count(options.maxWaitMs ?? 300000);
   // Snapshot only supported fields. Never serialize runtime options or SDK configs.
   const request = input && clean(input);
+  const { signal } = options;
+  const guardSignal = () =>
+    check(!signal?.aborted, "Interrupted. Inspect journal before resuming");
+  guardSignal();
   async function start(): Promise<Header> {
     check(request, "Order parameters required");
     if (live) connect(request, true);
+    const identity = live ? account(request) : undefined;
     const { market, schedule } = await preview(request);
     return {
       type: "plan",
       version: 1,
       live,
-      ...(live ? { account: account(request) } : {}),
+      ...(live ? { account: identity } : {}),
       input: request,
       market,
       schedule,
@@ -111,11 +118,13 @@ export async function run(input: Input | undefined, options: RunOptions = {}) {
     const api = live ? authenticated(ledger) : undefined;
     const deadline = performance.now() + maxWait;
     const timeLeft = () => deadline - performance.now();
-    const guardTime = () =>
+    const guardTime = () => {
+      guardSignal();
       check(
         timeLeft() > 0,
         "Max wait reached. Inspect journal before resuming",
       );
+    };
     while (ledger.child) {
       if (ledger.openId) {
         if (api) {
@@ -129,7 +138,15 @@ export async function run(input: Input | undefined, options: RunOptions = {}) {
             filled: ledger.child.qty,
           });
         if (ledger.stopped) break;
-        if (ledger.openId) await delay(Math.min(poll, timeLeft()));
+        if (ledger.openId) {
+          guardTime();
+          try {
+            await delay(Math.min(poll, timeLeft()), undefined, { signal });
+          } catch (error) {
+            guardSignal();
+            throw error;
+          }
+        }
         continue;
       }
       if (ledger.stopped) break;

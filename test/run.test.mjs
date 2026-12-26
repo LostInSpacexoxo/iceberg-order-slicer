@@ -187,3 +187,21 @@ test("untrusted credentials cannot cancel or resume another account", async (t) 
   await assert.rejects(run(undefined, { ...options, resume: true }), /account/);
   assert.deepEqual(requests, ["POST", "GET12"]);
 });
+test("interruption while placing records the ID and releases the writer lock", async (t) => {
+  const controller = new AbortController();
+  const { requests, journal, options } = await setup(t, ({ method }) => {
+    if (method === "POST") controller.abort();
+    return { orderId: 19, executedQty: "0.3", status: "PARTIALLY_FILLED" };
+  });
+  await assert.rejects(
+    run(input, { ...options, signal: controller.signal }),
+    /Interrupted/,
+  );
+  assert.equal(status(journal).openId, "19");
+  assert.deepEqual(requests, ["POST"]);
+  await assert.rejects(
+    run(undefined, { ...options, resume: true, maxWaitMs: 100, pollMs: 500 }),
+    /Max wait/,
+  );
+  assert.deepEqual(requests, ["POST", "GET19"]);
+});

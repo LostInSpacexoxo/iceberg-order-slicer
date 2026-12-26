@@ -171,12 +171,18 @@ async function main() {
     );
     return;
   }
+  const controller = new AbortController();
+  if (command === "run") {
+    process.once("SIGINT", () => controller.abort());
+    process.once("SIGTERM", () => controller.abort());
+  }
   const summary =
     command === "run"
       ? await run(resume ? undefined : input, {
           journal,
           live,
           resume,
+          signal: controller.signal,
           pollMs: num("poll-ms"),
           maxWaitMs: num("max-wait-ms"),
         })

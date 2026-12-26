@@ -200,7 +200,10 @@ export async function withJournal<T>(
         "Expected dedicated journal file",
       );
       const append = (entry: Header | Event) => {
-        writeFileSync(fd, JSON.stringify(entry) + "\n");
+        writeFileSync(
+          fd,
+          JSON.stringify({ ...entry, at: new Date().toISOString() }) + "\n",
+        );
         fsyncSync(fd);
       };
       if (header) {
